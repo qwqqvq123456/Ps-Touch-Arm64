@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -63,3 +63,15 @@ jobs:
           name: Touch-Revived-0.2.1
           path: Touch-Revived-0.2.1.apk
           if-no-files-found: error
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          NOTES="Touch Revived 0.2.1 installer built from main by GitHub Actions."
+          if gh release view v0.2.1 >/dev/null 2>&1; then
+            gh release upload v0.2.1 Touch-Revived-0.2.1.apk --clobber
+          else
+            gh release create v0.2.1 Touch-Revived-0.2.1.apk \
+              --title "Touch Revived 0.2.1" --notes "$NOTES"
+          fi
