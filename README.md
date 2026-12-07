@@ -1,10 +1,11 @@
 
+
 # Touch Revived
 
 Touch Revived turns a supported Photoshop Touch APK into an ARM64 build for modern Android devices. It applies the patches on-device, then lets you install or save the signed APK.
 
 <p align="center">
-<img width="280" alt="Screenshot_20261130_133742_Touch Revived" src="https://github.com/user-attachments/assets/3691c081-b8ae-4443-a369-f740bea519e0" />
+<img width="240" alt="Screenshot_20261207_171138_Touch Revived" src="https://github.com/user-attachments/assets/2a8e192a-dc31-4163-b4bb-aa44c1e3e057" />
 </p>
 
 ## How it works
