@@ -1,0 +1,62 @@
+name: Build Touch Revived app
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses > /dev/null
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Create release signing key
+        run: |
+          keytool -genkeypair -v \
+            -keystore release.keystore \
+            -alias touchrevived \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass touchrevived-release -keypass touchrevived-release \
+            -dname "CN=Touch Revived, O=Touch Revived"
+
+      - name: Build release APK
+        env:
+          TOUCHREVIVED_RELEASE_STORE_FILE: release.keystore
+          TOUCHREVIVED_RELEASE_STORE_PASSWORD: touchrevived-release
+          TOUCHREVIVED_RELEASE_KEY_ALIAS: touchrevived
+          TOUCHREVIVED_RELEASE_KEY_PASSWORD: touchrevived-release
+        run: ./gradlew :app:assembleRelease --no-daemon --console=plain
+
+      - name: Name the artifact
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk Touch-Revived-0.2.1.apk
+          sha256sum Touch-Revived-0.2.1.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Touch-Revived-0.2.1
+          path: Touch-Revived-0.2.1.apk
+          if-no-files-found: error
