@@ -1,0 +1,151 @@
+name: Build Android Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      notes_file: ${{ steps.notes.outputs.notes_file }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Fetch upstream release metadata
+        id: upstream
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUT_DIR: ${{ runner.temp }}
+        run: python3 .github/scripts/fetch_upstream_release.py
+
+      - name: Resolve version
+        id: version
+        run: |
+          LOCAL=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts | head -1)
+          if [ "${{ steps.upstream.outcome }}" = "success" ] && [ -f "${{ runner.temp }}/upstream-tag.txt" ]; then
+            UPSTREAM=$(sed 's/^v//' "${{ runner.temp }}/upstream-tag.txt")
+          else
+            UPSTREAM=""
+          fi
+          if [ -n "$UPSTREAM" ] && [ "$LOCAL" = "$UPSTREAM" ]; then
+            TAG="${{ runner.temp }}/upstream-tag.txt"
+            TAG=$(cat "$TAG")
+            echo "Using upstream tag $TAG (local versionName $LOCAL)"
+          else
+            TAG="local-$(date +%Y%m%d%H%M)"
+            echo "Upstream version $UPSTREAM does not match local $LOCAL; falling back to $TAG"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Compose release notes
+        id: notes
+        run: |
+          NOTES="${{ runner.temp }}/release-notes.md"
+          {
+            echo "Touch Revived ${TAG} — built from main by GitHub Actions."
+            echo
+            if [ -f "${{ runner.temp }}/upstream-notes.md" ] && [ -s "${{ runner.temp }}/upstream-notes.md" ]; then
+              echo "—— 上游 ${{ steps.version.outputs.tag }} 更新日志 ——"
+              cat "${{ runner.temp }}/upstream-notes.md"
+            fi
+          } > "$NOTES"
+          echo "notes_file=$NOTES" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: ${{ steps.notes.outputs.notes_file }}
+
+  build:
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK packages
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          SDKMANAGER=$(find "$ANDROID_HOME" -path '*/cmdline-tools/*/bin/sdkmanager' -type f | head -1)
+          yes | "$SDKMANAGER" --licenses > /dev/null
+          "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Create release signing key
+        run: |
+          keytool -genkeypair -v \
+            -keystore release.keystore -alias touchrevived \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass touchrevived-release -keypass touchrevived-release \
+            -dname "CN=Touch Revived, O=Touch Revived"
+
+      - name: Assemble release APK
+        env:
+          TOUCHREVIVED_RELEASE_STORE_FILE: release.keystore
+          TOUCHREVIVED_RELEASE_STORE_PASSWORD: touchrevived-release
+          TOUCHREVIVED_RELEASE_KEY_ALIAS: touchrevived
+          TOUCHREVIVED_RELEASE_KEY_PASSWORD: touchrevived-release
+        run: ./gradlew :app:assembleRelease --no-daemon --console=plain
+
+      - name: Verify APK
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$APK" | head -5
+
+      - name: Stage flat artifact
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk \
+            "dist/Touch-Revived-${{ needs.prepare.outputs.tag }}.apk"
+          sha256sum dist/*.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-apk
+          path: dist/*.apk
+          if-no-files-found: error
+
+  publish:
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-apk
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+          path: notes
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          NOTES=$(find notes -type f | head -1)
+          APK=$(find dist -name '*.apk' | head -1)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+            gh release edit "$TAG" --notes-file "$NOTES" --title "Touch Revived $TAG"
+          else
+            gh release create "$TAG" "$APK" --title "Touch Revived $TAG" --notes-file "$NOTES"
+          fi
+          gh release view "$TAG" --json tagName,assets

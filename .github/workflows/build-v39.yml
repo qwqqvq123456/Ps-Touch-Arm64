@@ -1,0 +1,51 @@
+name: Build V39 from source APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_apk_url:
+        description: 'Direct URL of the supported PS Touch 1.3.7 original APK'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Download source APK
+        run: |
+          curl -fL --retry 3 "${{ inputs.source_apk_url }}" -o source.apk
+          ACTUAL=$(sha256sum source.apk | cut -d' ' -f1)
+          EXPECTED=c57e409493f46f4b9404678a777e23cee7fedcf921427435f4767efda5823a85
+          echo "source sha256: $ACTUAL"
+          test "$ACTUAL" = "$EXPECTED"
+
+      - name: Build V39
+        run: |
+          mkdir -p keys
+          ./tools/build-v39.sh source.apk PS-Touch-CN-v39.apk keys
+
+      - name: Verify output
+        run: |
+          test -s PS-Touch-CN-v39.apk
+          sha256sum PS-Touch-CN-v39.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PS-Touch-CN-v39
+          path: PS-Touch-CN-v39.apk
+          if-no-files-found: error
