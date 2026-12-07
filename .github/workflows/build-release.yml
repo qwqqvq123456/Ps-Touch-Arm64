@@ -51,7 +51,7 @@ jobs:
         run: |
           NOTES="${{ runner.temp }}/release-notes.md"
           {
-            echo "Touch Revived ${TAG} — built from main by GitHub Actions."
+            echo "Touch Revived ${{ steps.version.outputs.tag }} — built from main by GitHub Actions."
             echo
             if [ -f "${{ runner.temp }}/upstream-notes.md" ] && [ -s "${{ runner.temp }}/upstream-notes.md" ]; then
               echo "—— 上游 ${{ steps.version.outputs.tag }} 更新日志 ——"
