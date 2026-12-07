@@ -163,9 +163,11 @@ class PatchEngine(private val workspace: File) {
 
             step("resources")
             val resources = mutableMapOf<String, ByteArray>()
+            val excluded = manifest.sourceExcludes.toSet()
             ZipFile(source).use { zip ->
                 for (entry in zip.entries()) {
                     if (entry.isDirectory || !entry.name.startsWith("assets/resource/")) continue
+                    if (entry.name in excluded) continue
                     resources[entry.name] = zip.getInputStream(entry).use { it.readBytes() }
                 }
             }
@@ -411,12 +413,27 @@ internal fun validateAirLicenseForSwf(finalSwfSha256: String, manifest: BundleMa
     }
 }
 
+/** Bundle entry holding a finished SWF for [SwfPatch.operation] == "replace". */
+internal const val SWF_REPLACEMENT_PATH = "swf/replacement.swf"
+
 internal fun applySwfOperation(
     source: ByteArray,
     manifestVersion: Int,
     swf: SwfPatch,
     entries: Map<String, ByteArray>,
 ): ByteArray {
+    if (swf.operation == "replace") {
+        // The source APK may already carry a rewritten SWF (repacked / community builds).
+        // In that case the bundle ships the finished SWF, so the source bytes are irrelevant.
+        require(manifestVersion >= 3) { "Legacy bundle cannot declare a SWF replacement" }
+        require(swf.patch == null) { "Replacement bundle cannot include a SWF delta" }
+        val prebuilt = entries[SWF_REPLACEMENT_PATH]
+            ?: error("Entrada ausente no bundle: $SWF_REPLACEMENT_PATH")
+        check(PatchEngine.sha256(prebuilt) == swf.resultSha256) {
+            "SWF de substituição inesperado"
+        }
+        return prebuilt
+    }
     check(PatchEngine.sha256(source) == swf.sourceSha256) {
         "SWF de origem não confere com o bundle"
     }

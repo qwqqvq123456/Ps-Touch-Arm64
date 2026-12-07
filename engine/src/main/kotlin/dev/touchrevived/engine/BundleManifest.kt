@@ -13,6 +13,7 @@ data class BundleManifest(
     val dexPatches: List<DexPatch> = emptyList(),
     val nativeLibs: List<BundleEntry> = emptyList(),
     val sourceCopies: List<SourceCopy> = emptyList(),
+    val sourceExcludes: List<String> = emptyList(),
     val resourceTransforms: List<ResourceTransform> = emptyList(),
     val resourceOverrides: List<BundleEntry> = emptyList(),
     val steps: List<PatchStepInfo> = emptyList(),
